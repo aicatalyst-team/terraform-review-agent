@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: poc-terraform-review-agent
+  labels:
+    app.kubernetes.io/name: terraform-review-agent
+    app.kubernetes.io/managed-by: autopoc

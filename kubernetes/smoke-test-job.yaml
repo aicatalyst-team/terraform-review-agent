@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: terraform-review-agent-smoke-test
+  namespace: poc-terraform-review-agent
+  labels:
+    app: terraform-review-agent
+    autopoc.io/project: terraform-review-agent
+    autopoc.io/scenario: smoke-test
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 120
+  template:
+    spec:
+      containers:
+        - name: terraform-review-agent
+          image: quay.io/aicatalyst/terraform-review-agent:latest
+          imagePullPolicy: Always
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              echo "=== Scanner Binary Check ==="
+              for bin in terraform tfsec tflint infracost checkov; do
+                if command -v "$bin" >/dev/null 2>&1; then
+                  version=$("$bin" --version 2>&1 | head -1)
+                  echo "OK   $bin: $version"
+                else
+                  echo "FAIL $bin: not found"
+                  exit 1
+                fi
+              done
+              echo ""
+              echo "=== Python Module Import Check ==="
+              python -c "import terraform_review_agent.entrypoint; print('OK   terraform_review_agent.entrypoint imports successfully')"
+              echo ""
+              echo "=== Smoke Test PASSED ==="
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      restartPolicy: Never

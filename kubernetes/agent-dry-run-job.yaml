@@ -1,0 +1,46 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: terraform-review-agent-dry-run
+  namespace: poc-terraform-review-agent
+  labels:
+    app: terraform-review-agent
+    autopoc.io/project: terraform-review-agent
+    autopoc.io/scenario: agent-dry-run
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 60
+  template:
+    spec:
+      containers:
+        - name: terraform-review-agent
+          image: quay.io/aicatalyst/terraform-review-agent:latest
+          imagePullPolicy: Always
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              # Run without args - should exit with meaningful error about missing repository
+              output=$(python -m terraform_review_agent.entrypoint 2>&1) || true
+              echo "$output"
+              if echo "$output" | grep -qi "repository"; then
+                echo ""
+                echo "=== Dry Run PASSED: Agent correctly reports missing repository ==="
+                exit 0
+              else
+                echo ""
+                echo "=== Dry Run FAILED: Expected repository error message ==="
+                exit 1
+              fi
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      restartPolicy: Never
