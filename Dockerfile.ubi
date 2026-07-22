@@ -49,35 +49,7 @@ RUN curl -fsSL -o infracost.tar.gz \
 RUN chmod +x /out/*
 
 # ---------------------------------------------------------------------------
-# Stage 2 — build the Python venv
-# ---------------------------------------------------------------------------
-FROM registry.access.redhat.com/ubi9/python-312 AS builder
-
-USER 0
-
-WORKDIR /opt/app-root/src
-
-# Install build dependencies
-RUN dnf install -y gcc python3-devel && dnf clean all
-
-# Copy project files
-COPY pyproject.toml ./
-COPY src ./src
-
-# Relax Python version constraint for UBI Python 3.12
-RUN sed -i 's/requires-python = ">=3.13,<3.14"/requires-python = ">=3.12"/' pyproject.toml
-
-# Install uv for deterministic builds
-RUN pip install --no-cache-dir uv==0.11.15
-
-# Install the project and its container extra (checkov)
-# Use --no-lock since we modified pyproject.toml
-RUN uv pip install --system --no-cache-dir ".[container]"
-
-USER 1001
-
-# ---------------------------------------------------------------------------
-# Stage 3 — final runtime image
+# Stage 2 — final runtime image (single stage using UBI Python 3.12)
 # ---------------------------------------------------------------------------
 FROM registry.access.redhat.com/ubi9/python-312
 
@@ -91,19 +63,17 @@ WORKDIR /opt/app-root/src
 # Scanner binaries on PATH
 COPY --from=scanners /out/ /usr/local/bin/
 
-# Copy installed Python packages from builder
-COPY --from=builder /opt/app-root/lib /opt/app-root/lib
-
-# Copy application code
+# Copy project files
 COPY pyproject.toml ./
 COPY src ./src
 COPY scripts ./scripts
 
-# Relax Python version constraint
+# Relax Python version constraint for Python 3.12
 RUN sed -i 's/requires-python = ">=3.13,<3.14"/requires-python = ">=3.12"/' pyproject.toml
 
-# Install the app itself in editable mode
-RUN pip install --no-cache-dir --no-deps -e .
+# Install the project and its container extra (checkov)
+# Use pip from the app-root environment (Python 3.12)
+RUN pip install --no-cache-dir ".[container]"
 
 # Create data directory
 RUN mkdir -p /opt/app-root/src/data
