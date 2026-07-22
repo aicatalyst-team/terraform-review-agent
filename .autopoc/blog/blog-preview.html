@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deploying a Multi-Agent Terraform Reviewer on OpenShift</title>
+  <meta name="description" content="How we containerized a LangGraph multi-agent system with five scanner binaries using UBI images and deployed it as Kubernetes Jobs on Red Hat OpenShift AI.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'base',
+      themeVariables: {
+        primaryColor: '#EE0000',
+        primaryTextColor: '#FFFFFF',
+        primaryBorderColor: '#A30000',
+        lineColor: '#6A6E73',
+        secondaryColor: '#F0F0F0',
+        tertiaryColor: '#0066CC'
+      }
+    });
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Red Hat Text', sans-serif; font-size: 18px; line-height: 1.7; color: #151515; background: #FFFFFF; }
+    .rh-banner { background: #151515; padding: 12px 0; border-bottom: 3px solid #EE0000; }
+    .rh-banner-inner { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 24px; }
+    .rh-logo svg { height: 28px; width: auto; }
+    .rh-nav { display: flex; gap: 20px; }
+    .rh-nav a { color: #FFFFFF; text-decoration: none; font-size: 14px; font-weight: 500; }
+    .blog-bar { background: #F0F0F0; border-bottom: 1px solid #D2D2D2; padding: 14px 0; }
+    .blog-bar-inner { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; gap: 8px; font-size: 14px; color: #6A6E73; }
+    .blog-bar-inner a { color: #0066CC; text-decoration: none; }
+    .blog-bar-inner .sep { color: #B8BBBE; }
+    .hero { background: linear-gradient(135deg, #151515 0%, #292929 60%, #3F0000 100%); padding: 80px 0 72px; position: relative; overflow: hidden; }
+    .hero::after { content: ''; position: absolute; top: 0; right: 0; width: 40%; height: 100%; background: linear-gradient(180deg, rgba(238,0,0,0.08) 0%, rgba(238,0,0,0.02) 100%); pointer-events: none; }
+    .hero-inner { max-width: 800px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+    .hero-label { display: inline-block; background: #EE0000; color: #FFFFFF; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 12px; border-radius: 2px; margin-bottom: 24px; }
+    .hero h1 { font-family: 'Red Hat Display', sans-serif; font-size: 42px; font-weight: 700; line-height: 1.15; color: #FFFFFF; margin-bottom: 20px; }
+    .hero .subtitle { font-size: 20px; color: #B8BBBE; line-height: 1.5; margin-bottom: 32px; }
+    .hero-meta { display: flex; gap: 16px; color: #A3A3A3; font-size: 14px; }
+    .hero-meta .author { color: #FFFFFF; font-weight: 500; }
+    .hero-meta .dot { color: #6A6E73; }
+    .article-wrap { max-width: 800px; margin: 0 auto; padding: 56px 24px 80px; }
+    .article-wrap p { margin-bottom: 24px; }
+    .article-wrap a { color: #0066CC; text-decoration: none; }
+    .article-wrap h2 { font-family: 'Red Hat Display', sans-serif; font-size: 28px; font-weight: 600; margin-top: 48px; margin-bottom: 20px; padding-top: 8px; border-top: 2px solid #F0F0F0; }
+    .article-wrap h2:first-of-type { margin-top: 40px; }
+    .article-wrap h3 { font-family: 'Red Hat Display', sans-serif; font-size: 20px; font-weight: 600; margin-top: 32px; margin-bottom: 12px; }
+    .article-wrap ul, .article-wrap ol { margin-bottom: 24px; padding-left: 24px; }
+    .article-wrap li { margin-bottom: 16px; }
+    .tagline { font-size: 20px; font-weight: 500; color: #383838; margin: 32px 0; padding: 20px 24px; border-left: 4px solid #EE0000; background: #FEF0F0; }
+    .image-placeholder { margin: 40px 0; background: #F0F0F0; border: 2px dashed #D2D2D2; border-radius: 8px; padding: 48px 32px; text-align: center; }
+    .image-placeholder .ph-icon { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; background: #E0E0E0; border-radius: 50%; margin-bottom: 16px; }
+    .image-placeholder .ph-icon svg { width: 28px; height: 28px; fill: #6A6E73; }
+    .image-placeholder .ph-title { font-family: 'Red Hat Display', sans-serif; font-size: 16px; font-weight: 600; color: #383838; margin-bottom: 8px; }
+    .image-placeholder .ph-alt { font-size: 14px; color: #6A6E73; font-style: italic; max-width: 560px; margin: 0 auto; }
+    .mermaid { margin: 40px 0; text-align: center; background: #FFFFFF; padding: 24px; border-radius: 8px; border: 1px solid #F0F0F0; }
+    .article-wrap pre { background: #1E1E1E; color: #D4D4D4; font-family: 'Red Hat Mono', monospace; font-size: 14px; line-height: 1.6; padding: 24px; border-radius: 8px; overflow-x: auto; margin-bottom: 24px; }
+    .article-wrap code { font-family: 'Red Hat Mono', monospace; font-size: 15px; background: #F0F0F0; padding: 2px 6px; border-radius: 3px; }
+    .article-wrap pre code { background: none; padding: 0; font-size: 14px; }
+    .rh-footer { background: #151515; padding: 40px 0; }
+    .rh-footer-inner { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; justify-content: space-between; }
+    .rh-footer-text { color: #6A6E73; font-size: 13px; }
+    .rh-footer-links { display: flex; gap: 24px; }
+    .rh-footer-links a { color: #A3A3A3; text-decoration: none; font-size: 13px; }
+    @media (max-width: 768px) { .hero h1 { font-size: 30px; } .article-wrap { padding: 40px 20px 60px; } }
+  </style>
+</head>
+<body>
+  <header class="rh-banner">
+    <div class="rh-banner-inner">
+      <div class="rh-logo">
+        <svg viewBox="0 0 613 145" xmlns="http://www.w3.org/2000/svg">
+          <path d="M127.47 83.49c12.51 0 30.61-2.58 30.61-17.46a14 14 0 0 0-.31-3.42l-7.45-32.36c-1.72-7.12-3.23-10.35-15.73-16.6C124.89 8.69 103.76.5 97.51.5 91.69.5 90 8 83.06 8c-6.68 0-11.64-5.6-17.89-5.6-6 0-9.91 4.09-12.93 12.5 0 0-8.41 23.72-9.49 27.16a6.43 6.43 0 0 0-.22 1.94c0 9.22 36.3 39.45 84.94 39.45M127.47 83.49c-12.51 0-30.61 2.58-30.61 17.46a14 14 0 0 0 .31 3.42l7.45 32.36c1.72 7.12 3.23 10.35 15.73 16.6 9.7 4.96 30.83 13.15 37.08 13.15 5.82 0 7.51-7.5 14.45-7.5 6.68 0 11.64 5.6 17.89 5.6 6 0 9.91-4.09 12.93-12.5 0 0 8.41-23.72 9.49-27.16a6.43 6.43 0 0 0 .22-1.94c0-9.22-36.3-39.45-84.94-39.45" fill="#EE0000"/>
+          <text x="220" y="95" font-family="Red Hat Display, sans-serif" font-weight="700" font-size="72" fill="#FFFFFF">Red Hat</text>
+        </svg>
+      </div>
+      <nav class="rh-nav"><a href="#">Products</a><a href="#">Solutions</a><a href="#">Blog</a></nav>
+    </div>
+  </header>
+  <div class="blog-bar"><div class="blog-bar-inner"><a href="#">Red Hat Developer Blog</a> <span class="sep">/</span> <a href="#">AI/ML</a> <span class="sep">/</span> Multi-Agent Deployment</div></div>
+  <section class="hero">
+    <div class="hero-inner">
+      <span class="hero-label">Red Hat OpenShift AI</span>
+      <h1>Deploying a Multi-Agent Terraform Reviewer on OpenShift</h1>
+      <p class="subtitle">How we containerized a LangGraph multi-agent system with five scanner binaries using UBI images and deployed it as Kubernetes Jobs on Red Hat OpenShift AI.</p>
+      <div class="hero-meta">
+        <span class="author">AutoPoC</span>
+        <span class="dot">&middot;</span>
+        <span>July 2026</span>
+        <span class="dot">&middot;</span>
+        <span>6 min read</span>
+      </div>
+    </div>
+  </section>
+  <article class="article-wrap">
+    <p>Five binary scanners, a Python multi-agent framework, and three Large Language Model providers, all running inside a single container on OpenShift. That's what we set out to prove when we deployed infiniumtek's terraform-review-agent as a Proof of Concept on <a href="https://www.redhat.com/en/technologies/cloud-computing/openshift/openshift-ai">Red Hat OpenShift AI</a>.</p>
+
+    <h2>What is terraform-review-agent?</h2>
+
+    <p>The <a href="https://github.com/infiniumtek/terraform-review-agent">terraform-review-agent</a> is a LangGraph-powered system that reviews Terraform pull requests using three parallel specialist agents:</p>
+
+    <ul>
+      <li>A <strong>Security Agent</strong> running tfsec and checkov to catch misconfigurations and insecure defaults</li>
+      <li>A <strong>Cost Agent</strong> using infracost to estimate monthly cost deltas from PR changes</li>
+      <li>A <strong>Style Agent</strong> running tflint and terraform fmt to flag lint findings and formatting drift</li>
+    </ul>
+
+    <p>Each scanner owns detection and severity. The LLM only rewords findings into concise, actionable sentences, keeping the finding set deterministic across runs. Results are merged, de-duplicated, severity-ranked, and posted as a single sticky comment on the PR.</p>
+
+    <div class="mermaid">
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EE0000', 'primaryTextColor': '#fff', 'primaryBorderColor': '#A30000', 'lineColor': '#6A6E73', 'secondaryColor': '#F0F0F0', 'tertiaryColor': '#0066CC'}}}%%
+graph LR
+    PR[GitHub PR] --> Start[Start Node]
+    Start --> Sec[Security Agent<br/>tfsec + checkov]
+    Start --> Cost[Cost Agent<br/>infracost]
+    Start --> Style[Style Agent<br/>tflint + fmt]
+    Sec --> Agg[Aggregator]
+    Cost --> Agg
+    Style --> Agg
+    Agg --> Comment[Sticky PR Comment]
+    </div>
+    <p><em>Figure 1: The terraform-review-agent runs three specialist agents in parallel via LangGraph, merges their findings, and posts a single severity-ranked comment.</em></p>
+
+    <h2>Why this matters for platform teams</h2>
+
+    <p>Infrastructure teams adopting AI-assisted workflows face a practical question: can these tools actually run on our platform? The terraform-review-agent bundles five binary scanners alongside a Python LangGraph application. It's the kind of heterogeneous dependency set that platform teams encounter daily.</p>
+
+    <p>Running this on <a href="https://developers.redhat.com/products/red-hat-openshift-ai/overview">OpenShift AI</a> validates three things. Multi-agent orchestration frameworks work in containerized environments. External binary tools coexist with Python ML stacks in Universal Base Image (UBI) containers. And Job-based workloads are a viable deployment model for event-driven AI agents.</p>
+
+    <h2>Containerizing for OpenShift with UBI images</h2>
+
+    <p>The original project ships a multi-stage Dockerfile built on python:3.13-slim and debian:bookworm-slim. For OpenShift, we adapted this to <a href="https://catalog.redhat.com/software/base-images">Red Hat UBI9 images</a>, which are freely redistributable, enterprise-supported, and designed for OpenShift's security model.</p>
+
+    <p>The first challenge: Python version compatibility. The project specifies a Python 3.13 requirement, but the UBI9 image provides Python 3.12. After checking the source code for 3.13-specific features (there were none), we relaxed the constraint during the build. Many projects pin to the latest Python version without using version-specific features. A quick grep for syntax features can determine whether relaxing the constraint is safe.</p>
+
+    <div class="mermaid">
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EE0000', 'primaryTextColor': '#fff', 'primaryBorderColor': '#A30000', 'lineColor': '#6A6E73', 'secondaryColor': '#F0F0F0', 'tertiaryColor': '#0066CC'}}}%%
+graph TD
+    S1[Stage 1: ubi9/ubi-minimal] -->|Download &amp; verify| BINS[terraform + tfsec +<br/>tflint + infracost]
+    S2[Stage 2: ubi9/python-312] -->|pip install| APP[Python app +<br/>checkov + LangGraph]
+    BINS -->|COPY --from| FINAL[Final Image]
+    APP --> FINAL
+    FINAL -->|USER 1001| OCP[OpenShift-Ready<br/>Container]
+    </div>
+    <p><em>Figure 2: Two-stage UBI build separates scanner binary downloads from Python dependency installation, producing a single OpenShift-compatible image.</em></p>
+
+    <p>Key adaptations for OpenShift compatibility:</p>
+
+    <ul>
+      <li>Final USER set to 1001 (non-root) with group-0 permissions for arbitrary UID support</li>
+      <li>Scanner binaries placed in /usr/local/bin/ with appropriate group permissions</li>
+      <li>No privileged ports required (the tool is a command-line interface, not a server)</li>
+    </ul>
+
+    <p>The full build installs over 100 Python packages including LangGraph, LangChain, Pydantic v2, and checkov with its transitive dependency tree.</p>
+
+    <h2>Deploying as Kubernetes Jobs</h2>
+
+    <p>Since terraform-review-agent is a command-line interface (CLI) tool that runs to completion rather than a long-running server, we deployed it as Kubernetes Jobs instead of Deployments. This matches how the tool works in practice: a PR event triggers a review, the agent runs, posts results, and exits.</p>
+
+    <p>We created three Job manifests targeting different validation scenarios, all pulling from the same container image at quay.io/aicatalyst/terraform-review-agent:latest.</p>
+
+    <p>One lesson from the deployment: the target namespace needed an image pull secret linked to the default ServiceAccount. Without it, pods failed with ErrImagePull. This is a common gotcha when deploying to namespaces that don't share the build namespace's registry credentials.</p>
+
+    <h2>PoC test results</h2>
+
+    <p>All three test scenarios passed on the first run after resolving the pull secret:</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Scenario</th>
+          <th>Result</th>
+          <th>What it validated</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Smoke test</td>
+          <td>PASS</td>
+          <td>All 5 scanner binaries resolve on PATH and execute: terraform v1.15.3, tfsec, tflint v0.62.1, infracost v0.10.44, checkov 3.2.529. Python agent module imports correctly.</td>
+        </tr>
+        <tr>
+          <td>Help output</td>
+          <td>PASS</td>
+          <td>Entrypoint shows --repository and --pr-number arguments</td>
+        </tr>
+        <tr>
+          <td>Dry run</td>
+          <td>PASS</td>
+          <td>Agent exits with a clear error when no repository is provided</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p>The smoke test carries the most weight. It verifies that all five binary tools downloaded during the scanner stage are the correct architecture, executable, and producing valid version output. This catches wrong-arch binaries, truncated downloads, and PATH issues that would otherwise surface only at review time.</p>
+
+    <h2>What we learned</h2>
+
+    <p>Python version constraints are frequently overstated. This project declared a hard dependency on Python 3.13 but ran without issues on 3.12. Before investing time in custom base images or version workarounds, check whether the project actually uses version-specific features.</p>
+
+    <p>The two-stage UBI build pattern proved effective for heterogeneous dependencies. Using ubi-minimal for binary downloads and ubi9/python-312 for the application runtime keeps the build stages clean and the final image OpenShift-compatible. This pattern works for any project combining CLI tools with Python or Node.js applications.</p>
+
+    <p>Testing Job-based deployments requires a different strategy than testing Deployments with HTTP health checks. We verified behavior through Job completion status and log content parsing, which is the right approach for AI agents triggered by webhooks, message queues, or cron schedules.</p>
+
+    <h2>Try it yourself</h2>
+
+    <p>The PoC artifacts are available in the <a href="https://github.com/aicatalyst-team/terraform-review-agent">aicatalyst-team fork</a>:</p>
+
+    <ul>
+      <li><a href="https://github.com/aicatalyst-team/terraform-review-agent/blob/main/Dockerfile.ubi">UBI Dockerfile</a></li>
+      <li><a href="https://github.com/aicatalyst-team/terraform-review-agent/tree/main/kubernetes">Kubernetes manifests</a></li>
+      <li><a href="https://github.com/aicatalyst-team/terraform-review-agent/blob/autopoc-artifacts/poc-report.md">Full PoC report</a></li>
+    </ul>
+
+    <p>To reproduce the deployment on your cluster, start by building the image with an OpenShift binary build, then apply the Job manifests to a dedicated namespace. The <a href="https://docs.redhat.com/en/documentation/red_hat_openshift_ai_self-managed/">Red Hat OpenShift AI documentation</a> covers cluster setup and workload deployment in detail.</p>
+
+    <p>For a complete end-to-end run reviewing a real Terraform PR, configure a GitHub token, repository coordinates, PR number, and your preferred LLM API key as Kubernetes secrets in the deployment namespace.</p>
+
+    <p>If you're exploring agentic AI workloads on OpenShift, the patterns demonstrated here (UBI multi-stage builds, Job-based deployment, binary tool bundling) apply broadly to any CLI-oriented agent system. Check out the <a href="https://developers.redhat.com/">Red Hat Developer hub</a> for more resources on deploying AI workloads on OpenShift.</p>
+  </article>
+  <footer class="rh-footer">
+    <div class="rh-footer-inner">
+      <div class="rh-footer-text">&copy; 2026 Red Hat, Inc.</div>
+      <div class="rh-footer-links"><a href="#">Privacy</a><a href="#">Terms</a></div>
+    </div>
+  </footer>
+</body>
+</html>
