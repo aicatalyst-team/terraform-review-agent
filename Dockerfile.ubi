@@ -1,0 +1,118 @@
+# syntax=docker/dockerfile:1
+
+# UBI-based Dockerfile for terraform-review-agent
+# Adapted for OpenShift compatibility with Red Hat UBI9 images
+
+# Pinned scanner binary versions
+ARG TERRAFORM_VERSION=1.15.3
+ARG TFSEC_VERSION=1.28.14
+ARG TFLINT_VERSION=0.62.1
+ARG INFRACOST_VERSION=0.10.44
+
+# ---------------------------------------------------------------------------
+# Stage 1 — fetch pinned scanner binaries
+# ---------------------------------------------------------------------------
+FROM registry.access.redhat.com/ubi9/ubi-minimal AS scanners
+
+ARG TERRAFORM_VERSION
+ARG TFSEC_VERSION
+ARG TFLINT_VERSION
+ARG INFRACOST_VERSION
+
+RUN microdnf install -y ca-certificates tar gzip unzip findutils \
+    && microdnf clean all
+
+WORKDIR /tmp/dl
+RUN mkdir -p /out
+
+# terraform
+RUN curl -fsSL -o terraform.zip \
+      "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
+    && unzip -q terraform.zip terraform -d /out
+
+# tfsec
+RUN curl -fsSL -o /out/tfsec \
+      "https://github.com/aquasecurity/tfsec/releases/download/v${TFSEC_VERSION}/tfsec-linux-amd64" \
+    && chmod +x /out/tfsec
+
+# tflint
+RUN curl -fsSL -o tflint.zip \
+      "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip" \
+    && unzip -q tflint.zip tflint -d /out
+
+# infracost
+RUN curl -fsSL -o infracost.tar.gz \
+      "https://github.com/infracost/infracost/releases/download/v${INFRACOST_VERSION}/infracost-linux-amd64.tar.gz" \
+    && tar -xzf infracost.tar.gz \
+    && mv infracost-linux-amd64 /out/infracost
+
+RUN chmod +x /out/*
+
+# ---------------------------------------------------------------------------
+# Stage 2 — build the Python venv
+# ---------------------------------------------------------------------------
+FROM registry.access.redhat.com/ubi9/python-312 AS builder
+
+USER 0
+
+WORKDIR /opt/app-root/src
+
+# Install build dependencies
+RUN dnf install -y gcc python3-devel && dnf clean all
+
+# Copy project files
+COPY pyproject.toml ./
+COPY src ./src
+
+# Relax Python version constraint for UBI Python 3.12
+RUN sed -i 's/requires-python = ">=3.13,<3.14"/requires-python = ">=3.12"/' pyproject.toml
+
+# Install uv for deterministic builds
+RUN pip install --no-cache-dir uv==0.11.15
+
+# Install the project and its container extra (checkov)
+# Use --no-lock since we modified pyproject.toml
+RUN uv pip install --system --no-cache-dir ".[container]"
+
+USER 1001
+
+# ---------------------------------------------------------------------------
+# Stage 3 — final runtime image
+# ---------------------------------------------------------------------------
+FROM registry.access.redhat.com/ubi9/python-312
+
+USER 0
+
+# Install git (needed for cloning PR workspaces)
+RUN dnf install -y git-core && dnf clean all
+
+WORKDIR /opt/app-root/src
+
+# Scanner binaries on PATH
+COPY --from=scanners /out/ /usr/local/bin/
+
+# Copy installed Python packages from builder
+COPY --from=builder /opt/app-root/lib /opt/app-root/lib
+
+# Copy application code
+COPY pyproject.toml ./
+COPY src ./src
+COPY scripts ./scripts
+
+# Relax Python version constraint
+RUN sed -i 's/requires-python = ">=3.13,<3.14"/requires-python = ">=3.12"/' pyproject.toml
+
+# Install the app itself in editable mode
+RUN pip install --no-cache-dir --no-deps -e .
+
+# Create data directory
+RUN mkdir -p /opt/app-root/src/data
+
+# OpenShift compatibility: group permissions
+RUN chgrp -R 0 /opt/app-root && chmod -R g=u /opt/app-root
+RUN chgrp -R 0 /usr/local/bin && chmod -R g=u /usr/local/bin
+
+USER 1001
+
+ENTRYPOINT ["python", "-m", "terraform_review_agent.entrypoint"]
+CMD ["--help"]
