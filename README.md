@@ -1,4 +1,10 @@
-# terraform-review-agent
+> [!WARNING]
+> **This repository is archived.**
+>
+> Archived on 2026-09-08 by the AI Catalyst Platform Team.
+> It is read-only and no longer maintained.
+
+---# terraform-review-agent
 
 [![CI](https://github.com/infiniumtek/terraform-review-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/infiniumtek/terraform-review-agent/actions/workflows/ci.yml)
 [![Build Image](https://github.com/infiniumtek/terraform-review-agent/actions/workflows/build-image.yml/badge.svg)](https://github.com/infiniumtek/terraform-review-agent/actions/workflows/build-image.yml)
